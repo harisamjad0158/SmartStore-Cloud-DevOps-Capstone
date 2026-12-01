@@ -12,13 +12,14 @@ export interface CatalogFilters {
   sort?: "price-asc" | "price-desc" | "name";
 }
 
-export function searchProducts(
+export function filterProducts(
+  source: readonly Product[],
   filters: CatalogFilters = {},
 ): Product[] {
   const query = filters.query?.trim().toLowerCase();
   const brand = filters.brand?.trim().toLowerCase();
 
-  const results = products.filter((product) => {
+  const results = source.filter((product) => {
     const searchable = [
       product.name,
       product.brand,
@@ -51,6 +52,12 @@ export function searchProducts(
     default:
       return results;
   }
+}
+
+export function searchProducts(
+  filters: CatalogFilters = {},
+): Product[] {
+  return filterProducts(products, filters);
 }
 
 export function getProductBySlug(
