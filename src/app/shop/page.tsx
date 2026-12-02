@@ -2,8 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 import { ProductCard } from "../../components/catalog/product-card";
-import { searchProducts } from "../../services/catalog";
+import { filterProducts } from "../../services/catalog";
+import { listProducts } from "../../repositories/product-repository";
 import type { ProductCategory } from "../../types/product";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Shop",
@@ -56,7 +59,8 @@ export default async function ShopPage({
   const sort: SortOption | undefined =
     sortOptions.find((entry) => entry === rawSort);
 
-  const results = searchProducts({
+  const products = await listProducts();
+  const results = filterProducts(products, {
     query,
     category,
     brand,

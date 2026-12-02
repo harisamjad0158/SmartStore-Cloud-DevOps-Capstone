@@ -4,10 +4,12 @@ import { Hero } from "../components/storefront/hero";
 import { Categories } from "../components/storefront/categories";
 import { Promotions } from "../components/storefront/promotions";
 import { ProductCard } from "../components/catalog/product-card";
-import { getFeaturedProducts } from "../services/catalog";
+import { listFeaturedProducts } from "../repositories/product-repository";
 
-export default function HomePage() {
-  const featured = getFeaturedProducts();
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const featured = await listFeaturedProducts();
 
   return (
     <div className="store-container pt-6">

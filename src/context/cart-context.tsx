@@ -4,12 +4,15 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
+import { usePathname } from "next/navigation";
+
 import type { CartItem, Product } from "../types/product";
-import { products } from "../data/products";
+import { fetchLiveCatalog } from "../services/catalog-client";
 
 import {
   addToCart,
@@ -23,9 +26,12 @@ const STORAGE_KEY = "smartstore-cart-v1";
 
 interface CartContextValue {
   items: CartItem[];
+  products: Product[];
   itemCount: number;
   subtotal: number;
   ready: boolean;
+  catalogLoading: boolean;
+  catalogError: string | null;
   addItem: (product: Product, quantity?: number) => void;
   removeItem: (productId: string) => void;
   updateItem: (product: Product, quantity: number) => void;
@@ -36,38 +42,33 @@ const CartContext = createContext<CartContextValue | null>(null);
 
 function readStoredCart(): CartItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-
-    if (!raw) return [];
-
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? "[]",
+    );
 
     if (!Array.isArray(parsed)) return [];
 
-    let validated: CartItem[] = [];
+    const seen = new Set<string>();
+    const validated: CartItem[] = [];
 
-    for (const item of parsed) {
-      if (!item || typeof item !== "object") continue;
-
-      const product = products.find(
-        (p) => p.id === item.productId,
-      );
-
+    for (const item of parsed.slice(0, 100)) {
       if (
-        !product ||
+        !item ||
+        typeof item !== "object" ||
+        typeof item.productId !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(item.productId) ||
         !Number.isSafeInteger(item.quantity) ||
-        item.quantity < 1
+        item.quantity < 1 ||
+        item.quantity > 1000000 ||
+        seen.has(item.productId)
       ) continue;
 
-      try {
-        validated = addToCart(
-          validated,
-          product,
-          item.quantity,
-        );
-      } catch {
-        // Ignore invalid or unavailable stored quantities.
-      }
+      seen.add(item.productId);
+
+      validated.push({
+        productId: item.productId,
+        quantity: item.quantity,
+      });
     }
 
     return validated;
@@ -81,17 +82,65 @@ export function CartProvider({
 }: {
   children: ReactNode;
 }) {
+  const pathname = usePathname();
+
   const [items, setItems] = useState<CartItem[]>([]);
+  const itemsRef = useRef<CartItem[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [ready, setReady] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] =
+    useState<string | null>(null);
+
+  function saveItems(next: CartItem[]) {
+    itemsRef.current = next;
+    setItems(next);
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setItems(readStoredCart());
+      const stored = readStoredCart();
+      itemsRef.current = stored;
+      setItems(stored);
       setReady(true);
     }, 0);
 
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const timer = window.setTimeout(async () => {
+      setCatalogLoading(true);
+      setCatalogError(null);
+
+      try {
+        const catalog = await fetchLiveCatalog(
+          controller.signal,
+        );
+
+        if (!controller.signal.aborted) {
+          setProducts(catalog);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setCatalogError(
+            "Unable to refresh prices and availability.",
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCatalogLoading(false);
+        }
+      }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [pathname]);
 
   useEffect(() => {
     if (!ready) return;
@@ -102,35 +151,73 @@ export function CartProvider({
         JSON.stringify(items),
       );
     } catch {
-      // The cart remains usable without browser storage.
+      // Browser storage is optional.
     }
   }, [items, ready]);
 
+  function resolveProduct(product: Product): Product {
+    if (!ready || catalogLoading || catalogError) {
+      throw new Error("Product availability is not ready");
+    }
+
+    const current = products.find(
+      p => p.id === product.id,
+    );
+
+    if (!current) {
+      throw new Error("Product is no longer available");
+    }
+
+    return current;
+  }
+
   function addItem(product: Product, quantity = 1) {
-    setItems(addToCart(items, product, quantity));
+    saveItems(
+      addToCart(
+        itemsRef.current,
+        resolveProduct(product),
+        quantity,
+      ),
+    );
   }
 
   function removeItem(productId: string) {
-    setItems((current) =>
-      removeFromCart(current, productId),
+    saveItems(
+      removeFromCart(itemsRef.current, productId),
     );
   }
 
   function updateItem(product: Product, quantity: number) {
-    setItems(updateCartQuantity(items, product, quantity));
+    saveItems(
+      updateCartQuantity(
+        itemsRef.current,
+        resolveProduct(product),
+        quantity,
+      ),
+    );
   }
 
   function clearCart() {
-    setItems([]);
+    saveItems([]);
   }
+
+  const availableItems = items.filter(item =>
+    products.some(p => p.id === item.productId),
+  );
 
   return (
     <CartContext.Provider
       value={{
         items,
+        products,
         ready,
+        catalogLoading,
+        catalogError,
         itemCount: getCartItemCount(items),
-        subtotal: calculateSubtotal(items, products),
+        subtotal: calculateSubtotal(
+          availableItems,
+          products,
+        ),
         addItem,
         removeItem,
         updateItem,

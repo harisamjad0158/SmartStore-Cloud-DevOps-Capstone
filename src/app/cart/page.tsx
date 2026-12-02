@@ -4,13 +4,16 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useCart } from "../../context/cart-context";
-import { products } from "../../data/products";
+
 import { formatPrice } from "../../services/catalog";
 import { ProductImage } from "../../components/ui/product-image";
 
 export default function CartPage() {
   const {
     items,
+    products,
+    catalogLoading,
+    catalogError,
     ready,
     subtotal,
     itemCount,
@@ -21,7 +24,7 @@ export default function CartPage() {
 
   const [message, setMessage] = useState("");
 
-  if (!ready) {
+  if (!ready || catalogLoading) {
     return (
       <div className="store-container store-section">
         Loading your cart...
@@ -32,6 +35,13 @@ export default function CartPage() {
   return (
     <div className="store-container store-section">
       <h1 className="store-heading">Shopping Cart</h1>
+
+      {catalogError && (
+        <p role="alert" className="mb-5 text-red-700">
+          {catalogError} Your cart has been preserved.
+          Refresh the page to try again.
+        </p>
+      )}
 
       {items.length === 0 ? (
         <section className="rounded-xl bg-slate-50 p-12 text-center">
@@ -51,7 +61,23 @@ export default function CartPage() {
                 (entry) => entry.id === item.productId,
               );
 
-              if (!product) return null;
+              if (!product) {
+                return (
+                  <article
+                    key={item.productId}
+                    className="rounded-xl border p-4"
+                  >
+                    <p>Product information unavailable.</p>
+                    <button
+                      type="button"
+                      className="text-red-700"
+                      onClick={() => removeItem(item.productId)}
+                    >
+                      Remove
+                    </button>
+                  </article>
+                );
+              }
 
               return (
                 <article
@@ -82,6 +108,7 @@ export default function CartPage() {
                     Quantity
                     <select
                       value={item.quantity}
+                      disabled={Boolean(catalogError) || product.stock === 0}
                       className="rounded border p-2"
                       onChange={(event) => {
                         try {
@@ -99,8 +126,13 @@ export default function CartPage() {
                         }
                       }}
                     >
+                      {(item.quantity > Math.min(product.stock, 100)) && (
+                        <option value={item.quantity} disabled>
+                          {item.quantity} — adjust quantity
+                        </option>
+                      )}
                       {Array.from(
-                        { length: product.stock },
+                        { length: Math.min(product.stock, 100) },
                         (_, index) => index + 1,
                       ).map((quantity) => (
                         <option
@@ -155,7 +187,9 @@ export default function CartPage() {
 
             <div className="mb-6 flex justify-between border-t pt-4 text-xl font-bold">
               <span>Subtotal</span>
-              <span>{formatPrice(subtotal)}</span>
+              <span>
+                {catalogError ? "Unavailable" : formatPrice(subtotal)}
+              </span>
             </div>
 
             <button
