@@ -12,7 +12,7 @@ export class AuthenticationError extends Error {
   }
 }
 
-export async function requireCustomer(request: Request) {
+export async function requireVerifiedIdentity(request: Request) {
   const authorization =
     request.headers.get("authorization");
 
@@ -51,6 +51,12 @@ export async function requireCustomer(request: Request) {
       "Email verification required",
     );
   }
+
+  return customer;
+}
+
+export async function requireCustomer(request: Request) {
+  const customer = await requireVerifiedIdentity(request);
 
   return {
     uid: customer.uid,
