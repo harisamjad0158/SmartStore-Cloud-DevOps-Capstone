@@ -36,6 +36,7 @@ interface CartContextValue {
   removeItem: (productId: string) => void;
   updateItem: (product: Product, quantity: number) => void;
   clearCart: () => void;
+  completeCheckout: (purchased: CartItem[]) => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -201,6 +202,37 @@ export function CartProvider({
     saveItems([]);
   }
 
+  function completeCheckout(purchased: CartItem[]) {
+    const quantities = new Map(
+      purchased.map(item => [
+        item.productId,
+        item.quantity,
+      ]),
+    );
+
+    const remaining = itemsRef.current
+      .map(item => ({
+        ...item,
+        quantity: Math.max(
+          0,
+          item.quantity -
+            (quantities.get(item.productId) ?? 0),
+        ),
+      }))
+      .filter(item => item.quantity > 0);
+
+    saveItems(remaining);
+
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(remaining),
+      );
+    } catch {
+      // Browser storage is optional.
+    }
+  }
+
   const availableItems = items.filter(item =>
     products.some(p => p.id === item.productId),
   );
@@ -222,6 +254,7 @@ export function CartProvider({
         removeItem,
         updateItem,
         clearCart,
+        completeCheckout,
       }}
     >
       {children}

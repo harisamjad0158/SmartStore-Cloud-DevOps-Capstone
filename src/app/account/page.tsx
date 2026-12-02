@@ -8,7 +8,6 @@ import {
 import Link from "next/link";
 
 import {
-  AuthProvider,
   useAuth,
 } from "../../context/auth-context";
 
@@ -290,8 +289,6 @@ function AccountContent() {
 
 export default function AccountPage() {
   return (
-    <AuthProvider>
       <AccountContent />
-    </AuthProvider>
   );
 }

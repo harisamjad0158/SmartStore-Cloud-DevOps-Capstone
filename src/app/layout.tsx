@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import "./globals.css";
 
+import { AuthProvider } from "../context/auth-context";
 import { CartProvider } from "../context/cart-context";
 import { Header } from "../components/layout/header";
 import { Footer } from "../components/layout/footer";
@@ -24,7 +25,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <CartProvider>
+        <AuthProvider>
+          <CartProvider>
           <div className="flex min-h-screen flex-col">
             <Header />
 
@@ -35,6 +37,7 @@ export default function RootLayout({
             <Footer />
           </div>
         </CartProvider>
+        </AuthProvider>
       </body>
     </html>
   );

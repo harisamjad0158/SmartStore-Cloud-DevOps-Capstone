@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CheckoutPanel } from "../../components/checkout/checkout-panel";
 import { useState } from "react";
 
 import { useCart } from "../../context/cart-context";
@@ -35,6 +36,14 @@ export default function CartPage() {
   return (
     <div className="store-container store-section">
       <h1 className="store-heading">Shopping Cart</h1>
+
+      <Link
+        href="/orders"
+        className="mb-5 inline-block font-medium text-blue-700"
+      >
+        My Orders
+      </Link>
+
 
       {catalogError && (
         <p role="alert" className="mb-5 text-red-700">
@@ -192,18 +201,7 @@ export default function CartPage() {
               </span>
             </div>
 
-            <button
-              type="button"
-              disabled
-              className="btn-primary w-full"
-            >
-              Checkout coming soon
-            </button>
-
-            <p className="mt-3 text-xs text-slate-500">
-              Secure demo checkout will be enabled after
-              authentication and database integration.
-            </p>
+            <CheckoutPanel />
 
             <Link
               href="/shop"
