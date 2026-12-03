@@ -8,9 +8,7 @@ const source = path.join(
   "smartstore-original-images"
 );
 
-const destination = path.resolve(
-  "public/images/products"
-);
+const target = path.resolve("public/images/products");
 
 const products = [
   "samsung-galaxy-s26-ultra",
@@ -25,26 +23,29 @@ const products = [
   "apple-ipad-air",
 ];
 
-await fs.mkdir(destination, { recursive: true });
+await fs.mkdir(target, { recursive: true });
+
+const files = await fs.readdir(source);
 
 let passed = 0;
 let failed = 0;
-let originalBytes = 0;
-let optimizedBytes = 0;
 
-for (const name of products) {
+for (const slug of products) {
   try {
-    const input = path.join(source, `${name}.png`);
-    const output = path.join(destination, `${name}.webp`);
+    const matches = files.filter(
+      file => path.parse(file).name === slug &&
+      /\.(jpg|jpeg|png|webp|avif)$/i.test(file)
+    );
 
-    const before = await fs.stat(input);
-    const inputMetadata = await sharp(input).metadata();
-
-    if (inputMetadata.format !== "png") {
-      throw new Error("Source is not a valid PNG");
+    if (matches.length !== 1) {
+      throw new Error(
+        `Expected one source image, found ${matches.length}`
+      );
     }
 
-    await sharp(input)
+    const output = path.join(target, `${slug}.webp`);
+
+    await sharp(path.join(source, matches[0]))
       .rotate()
       .resize(1000, 1000, {
         fit: "inside",
@@ -53,7 +54,6 @@ for (const name of products) {
       .webp({ quality: 85 })
       .toFile(output);
 
-    const after = await fs.stat(output);
     const metadata = await sharp(output).metadata();
 
     if (
@@ -63,37 +63,28 @@ for (const name of products) {
       metadata.width > 1000 ||
       metadata.height > 1000
     ) {
-      throw new Error("Invalid output image");
+      throw new Error("Invalid optimized image");
     }
 
-    originalBytes += before.size;
-    optimizedBytes += after.size;
+    const stats = await fs.stat(output);
 
     console.log(
-      `\x1b[32mPASS: ${name} | ` +
+      `\x1b[32mPASS: ${slug} | ` +
       `${metadata.width}x${metadata.height} | ` +
-      `${(before.size / 1024).toFixed(1)} KB -> ` +
-      `${(after.size / 1024).toFixed(1)} KB\x1b[0m`
+      `${Math.round(stats.size / 1024)} KB\x1b[0m`
     );
 
     passed++;
   } catch (error) {
     console.error(
-      `\x1b[31mFAIL: ${name}: ${error.message}\x1b[0m`
+      `\x1b[31mFAIL: ${slug}: ${error.message}\x1b[0m`
     );
+
     failed++;
   }
 }
 
-console.log("\n===== OPTIMIZATION SUMMARY =====");
 console.log(`Passed: ${passed}/${products.length}`);
 console.log(`Failed: ${failed}`);
-console.log(`Original: ${(originalBytes / 1024).toFixed(1)} KB`);
-console.log(`Optimized: ${(optimizedBytes / 1024).toFixed(1)} KB`);
 
-if (originalBytes > 0) {
-  const saved = (1 - optimizedBytes / originalBytes) * 100;
-  console.log(`Storage reduction: ${saved.toFixed(2)}%`);
-}
-
-process.exitCode = failed ? 1 : 0;
+process.exitCode = failed > 0 ? 1 : 0;

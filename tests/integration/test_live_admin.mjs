@@ -14,7 +14,7 @@ import { getFirestore } from "firebase-admin/firestore";
 loadEnvFile(".env.local");
 
 const projectId = "smartstore-capstone-672091";
-const base = "http://127.0.0.1:8082";
+const base = (process.env.SMARTSTORE_BASE_URL || "http://127.0.0.1:8082");
 
 assert.equal(process.env.GOOGLE_CLOUD_PROJECT, projectId);
 assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, projectId);
