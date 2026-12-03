@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
 
-IMAGE="${1:-smartstore:1.0.0}"
+IMAGE="${1:-smartstore:1.1.0}"
 
 KEYS=(
     NEXT_PUBLIC_FIREBASE_API_KEY
