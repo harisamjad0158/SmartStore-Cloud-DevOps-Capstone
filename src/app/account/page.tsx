@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  Suspense,
   useState,
   type FormEvent,
 } from "react";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import {
   useAuth,
@@ -24,10 +26,14 @@ import {
 
 type Mode = "login" | "register" | "reset";
 
-function AccountContent() {
+function AccountContent({
+  initialMode,
+}: {
+  initialMode: Mode;
+}) {
   const { user, loading, error } = useAuth();
 
-  const [mode, setMode] = useState<Mode>("login");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -81,6 +87,7 @@ function AccountContent() {
     setMode(next);
     setMessage("");
     setPassword("");
+    setShowPassword(false);
     setFailed(false);
   }
 
@@ -122,7 +129,7 @@ function AccountContent() {
         </p>
 
         {user ? (
-          <div className="space-y-4">
+          <div id="account-settings" className="space-y-4 scroll-mt-6">
             <div className="rounded-lg bg-slate-50 p-4">
               <p className="font-semibold">
                 {user.displayName || "Customer"}
@@ -149,6 +156,13 @@ function AccountContent() {
                 Send verification email
               </button>
             )}
+
+            <Link
+              href="/orders"
+              className="block rounded-lg border p-3 text-center font-medium"
+            >
+              My Orders
+            </Link>
 
             <Link
               href="/shop"
@@ -287,8 +301,35 @@ function AccountContent() {
   );
 }
 
+function AccountRoute() {
+  const params = useSearchParams();
+  const requestedMode = params.get("mode");
+
+  const mode: Mode =
+    requestedMode === "register"
+      ? "register"
+      : requestedMode === "reset"
+        ? "reset"
+        : "login";
+
+  return (
+    <AccountContent
+      key={mode}
+      initialMode={mode}
+    />
+  );
+}
+
 export default function AccountPage() {
   return (
-      <AccountContent />
+    <Suspense
+      fallback={
+        <div role="status" className="p-12 text-center">
+          Loading your account...
+        </div>
+      }
+    >
+      <AccountRoute />
+    </Suspense>
   );
 }

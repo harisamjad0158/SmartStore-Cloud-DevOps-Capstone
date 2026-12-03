@@ -143,3 +143,69 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* Responsive storefront header */
+
+.store-header-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "logo"
+    "actions"
+    "search";
+  align-items: center;
+  gap: 12px;
+  padding-block: 16px;
+}
+
+.store-header-logo {
+  grid-area: logo;
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.store-header-search {
+  grid-area: search;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.store-header-search input {
+  width: 0;
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.store-header-search button {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.store-header-actions {
+  grid-area: actions;
+  justify-self: end;
+  max-width: 100%;
+}
+
+@media (min-width: 640px) {
+  .store-header-grid {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "logo actions"
+      "search search";
+  }
+}
+
+@media (min-width: 1024px) {
+  .store-header-grid {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "logo search actions";
+    gap: 24px;
+    padding-block: 16px;
+  }
+
+  .store-header-actions {
+    flex-wrap: nowrap;
+  }
+}

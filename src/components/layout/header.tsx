@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useCart } from "../../context/cart-context";
+import { AuthNavigation } from "../auth/auth-navigation";
 
 const categories = [
   ["Smartphones", "smartphones"],
@@ -33,10 +34,10 @@ export function Header() {
         SmartStore — Electronics demonstration store
       </div>
 
-      <div className="store-container flex flex-wrap items-center gap-4 py-5">
+      <div className="store-container store-header-grid">
         <Link
           href="/"
-          className="text-2xl font-bold text-[#007bff]"
+          className="store-header-logo text-2xl font-bold text-[#007bff]"
         >
           Smart<span className="text-[#08182d]">Store</span>
         </Link>
@@ -44,7 +45,7 @@ export function Header() {
         <form
           onSubmit={search}
           role="search"
-          className="order-last flex w-full flex-1 basis-full md:order-none md:basis-auto"
+          className="store-header-search flex min-w-0"
         >
           <input
             aria-label="Search products"
@@ -62,12 +63,16 @@ export function Header() {
           </button>
         </form>
 
-        <Link
-          href="/cart"
-          className="ml-auto font-semibold text-slate-900"
-        >
-          Cart ({itemCount})
-        </Link>
+        <div className="store-header-actions flex min-w-0 flex-wrap items-center justify-end gap-3">
+          <AuthNavigation />
+
+          <Link
+            href="/cart"
+            className="inline-flex min-h-11 items-center whitespace-nowrap font-semibold text-slate-900"
+          >
+            Cart ({itemCount})
+          </Link>
+        </div>
       </div>
 
       <nav

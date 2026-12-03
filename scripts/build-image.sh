@@ -3,7 +3,8 @@ set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
 
-IMAGE="${1:-smartstore:1.1.0}"
+VERSION=$(node -p "require('./package.json').version")
+IMAGE="${1:-smartstore:$VERSION}"
 
 KEYS=(
     NEXT_PUBLIC_FIREBASE_API_KEY
