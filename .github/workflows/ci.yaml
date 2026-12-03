@@ -1,0 +1,157 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Source validation and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --engine-strict
+
+      - name: Validate source and execute tests
+        run: bash scripts/ci/validate-source.sh
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-validation-${{ github.sha }}
+          path: reports/ci/
+          retention-days: 7
+
+  container:
+    name: Build, test and scan container
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    env:
+      IMAGE: smartstore:ci-${{ github.sha }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Configure public Firebase build variables
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ vars.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+          NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+
+          KEYS=(
+            NEXT_PUBLIC_FIREBASE_API_KEY
+            NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+            NEXT_PUBLIC_FIREBASE_PROJECT_ID
+            NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+            NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+            NEXT_PUBLIC_FIREBASE_APP_ID
+          )
+
+          for KEY in "${KEYS[@]}"; do
+            test -n "${!KEY}"
+            printf '%s=%s\n' "$KEY" "${!KEY}"
+          done > .env.local
+
+      - name: Build Docker image
+        run: bash scripts/build-image.sh "$IMAGE"
+
+      - name: Test container runtime
+        run: bash scripts/ci/test-container.sh "$IMAGE"
+
+      - name: Enforce container vulnerability policy
+        run: |
+          bash scripts/security/scan-image.sh \
+            "$IMAGE" \
+            reports/security/trivy.json
+
+      - name: Export verified image
+        run: |
+          set -Eeuo pipefail
+
+          mkdir -p release
+
+          docker save "$IMAGE" |
+            gzip -1 > release/smartstore-image.tar.gz
+
+          docker image inspect "$IMAGE" \
+            > release/image-inspect.json
+
+          printf '%s\n' "$GITHUB_SHA" \
+            > release/source-commit.txt
+
+          cd release
+
+          sha256sum \
+            smartstore-image.tar.gz \
+            image-inspect.json \
+            source-commit.txt \
+            > SHA256SUMS
+
+          sha256sum -c SHA256SUMS
+
+      - name: Upload security evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-security-${{ github.sha }}
+          path: reports/security/
+          retention-days: 7
+
+      - name: Upload verified release image
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartstore-release-${{ github.sha }}
+          path: release/
+          retention-days: 3
+          compression-level: 0
+
+      - name: Remove temporary configuration
+        if: always()
+        run: rm -f .env.local
