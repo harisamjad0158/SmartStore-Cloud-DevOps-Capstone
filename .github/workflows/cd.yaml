@@ -1,0 +1,78 @@
+name: Continuous Deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smartstore-production
+  cancel-in-progress: false
+
+jobs:
+  verify-identity:
+    name: Verify keyless GCP authentication
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Configure Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Verify deployment identity
+        env:
+          EXPECTED_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          set -Eeuo pipefail
+          ACCOUNT=$(gcloud auth list \
+            --filter=status:ACTIVE \
+            --format='value(account)')
+          test "$ACCOUNT" = "$EXPECTED_ACCOUNT"
+          echo "PASS: Deployment identity verified"
+
+      - name: Verify Artifact Registry access
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+        run: |
+          gcloud artifacts repositories describe "$REPOSITORY" \
+            --project="$PROJECT" \
+            --location="$REGION"
+
+      - name: Verify Cloud Run access
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+        run: |
+          gcloud run services describe "$SERVICE" \
+            --project="$PROJECT" \
+            --region="$REGION" \
+            --format='value(status.url)'
+
+      - name: Verify production health
+        env:
+          URL: ${{ vars.SMARTSTORE_URL }}
+        run: |
+          set -Eeuo pipefail
+          curl -fsS "$URL/api/health" |
+            jq -e '.success == true'
+          curl -fsS "$URL/api/ready" |
+            jq -e '.success == true'
+          echo "PASS: Production application healthy"
