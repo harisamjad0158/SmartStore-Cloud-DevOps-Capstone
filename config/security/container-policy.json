@@ -1,0 +1,10 @@
+{
+  "policy": "strict",
+  "maximumHighVulnerabilities": 0,
+  "maximumCriticalVulnerabilities": 0,
+  "ignoreUnfixed": false,
+  "allowExceptions": false,
+  "allowSuppression": false,
+  "blockReleaseOnFailure": true,
+  "scanner": "Trivy"
+}
