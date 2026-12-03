@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("SmartStore development environment", () => {
   it("uses the supported Node.js major version", () => {
-    expect(process.versions.node.split(".")[0]).toBe("24");
+    const expectedVersion = readFileSync(
+      ".nvmrc", "utf8"
+    ).trim().replace(/^v/, "");
+
+    expect(process.versions.node).toBe(expectedVersion);
   });
 
   it("provides the browser document environment", () => {

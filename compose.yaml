@@ -2,7 +2,7 @@ name: smartstore-capstone
 
 services:
   smartstore:
-    image: smartstore:1.1.0
+    image: smartstore:1.2.0
     restart: unless-stopped
     init: true
 
