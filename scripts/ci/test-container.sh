@@ -18,7 +18,7 @@ docker run -d \
     --name "$NAME" \
     -p "127.0.0.1:$PORT:8080" \
     -e APP_ENV=testing \
-    -e GOOGLE_CLOUD_PROJECT=demo-smartstore \
+    -e GOOGLE_CLOUD_PROJECT=smartstore-ci-smoke \
     --memory=1g \
     --cpus=1 \
     --cap-drop=ALL \
