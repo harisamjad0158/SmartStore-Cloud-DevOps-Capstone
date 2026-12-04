@@ -65,24 +65,30 @@ REFERENCE="$REPOSITORY@$PLATFORM_DIGEST"
 docker manifest inspect "$REFERENCE" \
     > reports/deployment/platform-manifest.json
 
-jq -e --arg expected "$EXPECTED" '
-    .schemaVersion == 2 and
-    .config.digest == $expected and
-    (.layers | type == "array")
-' reports/deployment/platform-manifest.json
+python3 "$ROOT/scripts/cd/verify-image-identity.py" \
+    --archive "$RELEASE/smartstore-image.tar.gz" \
+    --tag "$LOCAL" \
+    --manifest reports/deployment/platform-manifest.json \
+    --output reports/deployment/archive-identity.json
 
 docker pull --platform linux/amd64 "$REFERENCE"
 
 docker image inspect "$REFERENCE" \
     > reports/deployment/platform-image-inspect.json
 
-jq -e --arg expected "$EXPECTED" '
+jq -e \
+    --slurpfile identity reports/deployment/archive-identity.json \
+    --slurpfile original "$RELEASE/image-inspect.json" '
     length == 1 and
-    .[0].Id == $expected and
-    .[0].Architecture == "amd64" and
-    .[0].Os == "linux" and
-    .[0].Config.User == "65532:65532"
+    .[0].Architecture == $identity[0].architecture and
+    .[0].Os == $identity[0].os and
+    .[0].Config.User == $identity[0].runtimeUser and
+    .[0].RootFS.Layers == $identity[0].diffIds and
+    .[0].Config == $original[0][0].Config
 ' reports/deployment/platform-image-inspect.json
+
+echo "PASS: Published runtime configuration"
+echo "PASS: Published filesystem identity"
 
 printf '%s\n' "$PARENT_REFERENCE" \
     > reports/deployment/published-index.txt
