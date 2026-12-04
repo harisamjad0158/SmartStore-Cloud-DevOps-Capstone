@@ -1,9 +1,10 @@
 name: Continuous Integration
 
 on:
+  workflow_call:
+
   push:
     branches:
-      - main
       - develop
       - 'feature/**'
 
@@ -33,6 +34,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Deployment rollback regression tests
+        run: bash tests/deployment/test-rollback.sh
 
       - name: Install Gitleaks
         run: |

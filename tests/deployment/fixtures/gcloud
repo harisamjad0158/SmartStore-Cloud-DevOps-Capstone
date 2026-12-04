@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+
+import json
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+state = Path(os.environ["MOCK_STATE"])
+scenario = os.environ["MOCK_SCENARIO"]
+
+previous = "smartstore-stable"
+candidate = "smartstore-ci-100-1"
+tag = "ci-100-1"
+
+with (state / "commands.log").open("a") as log:
+    log.write(" ".join(args) + "\n")
+
+traffic = state / "traffic"
+tag_file = state / "tag"
+
+if args[:3] == ["run", "services", "describe"]:
+    entries = [{
+        "revisionName": traffic.read_text().strip(),
+        "percent": 100
+    }]
+
+    if tag_file.exists():
+        entries.append({
+            "revisionName": candidate,
+            "tag": tag,
+            "url": "https://candidate.run.app",
+            "percent": 0
+        })
+
+    print(json.dumps({
+        "status": {"traffic": entries}
+    }))
+
+elif args[:2] == ["run", "deploy"]:
+    assert "--no-traffic" in args
+
+    if scenario == "deploy-failure":
+        sys.exit(1)
+
+    tag_file.touch()
+
+elif args[:3] == ["run", "revisions", "describe"]:
+    print(json.dumps({
+        "spec": {
+            "containers": [{
+                "image": os.environ["MOCK_IMAGE"]
+            }]
+        },
+        "status": {
+            "conditions": [{
+                "type": "Ready",
+                "status": "True"
+            }]
+        }
+    }))
+
+elif args[:3] == ["run", "services", "update-traffic"]:
+    for arg in args:
+        if arg.startswith("--remove-tags="):
+            tag_file.unlink(missing_ok=True)
+            sys.exit(0)
+
+        if arg == f"--to-revisions={candidate}=100":
+            traffic.write_text(candidate)
+
+            if scenario == "promotion-failure":
+                sys.exit(1)
+
+            sys.exit(0)
+
+        if arg == f"--to-revisions={previous}=100":
+            if scenario == "rollback-failure":
+                sys.exit(1)
+
+            traffic.write_text(previous)
+            sys.exit(0)
+
+    sys.exit("Unexpected traffic command")
+
+else:
+    sys.exit(f"Unexpected mock command: {args}")

@@ -5,6 +5,14 @@ resource "google_cloud_run_v2_service" "this" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = true
 
+  # Application releases are managed by GitHub Actions.
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+      traffic,
+    ]
+  }
+
   labels = {
     application = "smartstore"
     environment = "production"
