@@ -112,6 +112,9 @@ jobs:
       - name: Build isolated application
         run: bash scripts/ci/build-emulator-app.sh
 
+      - name: Prepare and verify Chromium
+        run: bash scripts/ci/prepare-browser.sh
+
       - name: Execute isolated integration tests
         run: bash scripts/ci/run-integration.sh
 
