@@ -1,0 +1,239 @@
+name: Hardened Grafana Runtime Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/application-observability
+    paths:
+      - '.github/workflows/grafana-runtime.yaml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '47379426723'
+      BUILD_COMMIT: b7503ed7139220c509a43129331b06e02678c309
+      EXPECTED_IMAGE: sha256:8063bd22bb5c89b8565728440b250602f937e50a70b29bd9d7b22d8af151252b
+
+    steps:
+      - name: Download verified release
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          mkdir -p "$RUNNER_TEMP/grafana-release"
+          mkdir -p "$RUNNER_TEMP/grafana-runtime"
+
+          gh run view "$BUILD_RUN" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json headSha,status,conclusion |
+            jq -e --arg sha "$BUILD_COMMIT" '
+              .headSha == $sha and
+              .status == "completed" and
+              .conclusion == "success"
+            '
+
+          gh run download "$BUILD_RUN" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "grafana-image-$BUILD_COMMIT" \
+            --dir "$RUNNER_TEMP/grafana-release"
+
+      - name: Verify package and image integrity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$RUNNER_TEMP/grafana-release"
+
+          sha256sum -c SHA256SUMS
+
+          test "$(cat source-commit.txt)" = "$BUILD_COMMIT"
+
+          jq -e '
+            (.Results | type == "array") and
+            (.Results | length > 0) and
+            ([.Results[].Vulnerabilities[]? |
+              select(
+                .Severity == "HIGH" or
+                .Severity == "CRITICAL"
+              )] | length == 0)
+          ' security-scan.json
+
+          jq -e --arg id "$EXPECTED_IMAGE" '
+            .[0].Id == $id
+          ' image-inspect.json
+
+          gzip -dc grafana.tar.gz | docker load
+
+          ACTUAL=$(docker image inspect \
+            smartstore/grafana:hardened \
+            --format '{{.Id}}')
+
+          test "$ACTUAL" = "$EXPECTED_IMAGE"
+
+          docker image inspect \
+            "$EXPECTED_IMAGE" \
+            > "$RUNNER_TEMP/grafana-runtime/image.json"
+
+          echo "RELEASE INTEGRITY PASSED"
+
+      - name: Start restricted Grafana container
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          docker run -d \
+            --name grafana-runtime-test \
+            --user 65532:65532 \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --memory 1g \
+            --cpus 2 \
+            --pids-limit 256 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m,uid=65532,gid=65532 \
+            --tmpfs /var/lib/grafana:rw,nosuid,size=256m,uid=65532,gid=65532,mode=0700 \
+            -p 127.0.0.1:13000:3000 \
+            -e GF_PATHS_DATA=/var/lib/grafana \
+            -e GF_PATHS_LOGS=/var/lib/grafana/log \
+            -e GF_PATHS_PLUGINS=/usr/share/grafana/plugins \
+            -e GF_LOG_MODE=console \
+            -e GF_AUTH_ANONYMOUS_ENABLED=false \
+            -e GF_USERS_ALLOW_SIGN_UP=false \
+            -e GF_ANALYTICS_REPORTING_ENABLED=false \
+            -e GF_ANALYTICS_CHECK_FOR_UPDATES=false \
+            -e GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false \
+            -e GF_SECURITY_ADMIN_PASSWORD="$(openssl rand -hex 32)" \
+            "$EXPECTED_IMAGE"
+
+      - name: Verify Grafana runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          E="$RUNNER_TEMP/grafana-runtime"
+
+          URL="http://127.0.0.1:13000"
+
+          READY=0
+
+          for attempt in $(seq 1 60); do
+            if curl -fsS --max-time 3 \
+              "$URL/api/health" \
+              > "$E/health.json"; then
+              READY=1
+              break
+            fi
+
+            sleep 2
+          done
+
+          test "$READY" -eq 1
+
+          jq -e '
+            .database == "ok" and
+            .version == "13.3.2"
+          ' "$E/health.json"
+
+          echo "PASS: Grafana health and database"
+
+          PID=$(docker inspect \
+            grafana-runtime-test \
+            --format '{{.State.Pid}}')
+
+          test "$PID" -gt 0
+
+          sudo cat "/proc/$PID/status" \
+            > "$E/process-status.txt"
+
+          awk '
+            /^Uid:/ {
+              if ($2 != 65532 || $3 != 65532 ||
+                  $4 != 65532 || $5 != 65532)
+                exit 1
+              found=1
+            }
+            END { if (!found) exit 1 }
+          ' "$E/process-status.txt"
+
+          awk '
+            /^Gid:/ {
+              if ($2 != 65532 || $3 != 65532 ||
+                  $4 != 65532 || $5 != 65532)
+                exit 1
+              found=1
+            }
+            END { if (!found) exit 1 }
+          ' "$E/process-status.txt"
+
+          grep -E '^NoNewPrivs:[[:space:]]+1$' \
+            "$E/process-status.txt"
+
+          grep -E '^CapEff:[[:space:]]+0+$' \
+            "$E/process-status.txt"
+
+          echo "PASS: Actual non-root execution"
+          echo "PASS: No effective capabilities"
+          echo "PASS: Privilege escalation disabled"
+
+          docker inspect grafana-runtime-test |
+            jq -e '
+              .[0].HostConfig.ReadonlyRootfs == true and
+              .[0].State.Running == true
+            '
+
+          echo "PASS: Read-only root filesystem"
+
+          HTTP=$(curl -sS \
+            -o "$E/anonymous-response.json" \
+            -w '%{http_code}' \
+            "$URL/api/datasources")
+
+          test "$HTTP" = "401" || test "$HTTP" = "403"
+
+          echo "PASS: Anonymous access denied"
+
+          HTTP=$(curl -sS \
+            -o /dev/null \
+            -w '%{http_code}' \
+            "$URL/login")
+
+          test "$HTTP" = "200"
+
+          echo "PASS: Login page available"
+
+          echo "GRAFANA RUNTIME VALIDATION PASSED" |
+            tee "$E/verdict.txt"
+
+      - name: Collect logs and clean up
+        if: always()
+        shell: bash
+        run: |
+          E="$RUNNER_TEMP/grafana-runtime"
+
+          mkdir -p "$E"
+
+          docker logs grafana-runtime-test \
+            > "$E/container.log" 2>&1 || true
+
+          docker stats --no-stream \
+            grafana-runtime-test \
+            > "$E/resource-usage.txt" 2>&1 || true
+
+          docker rm -f grafana-runtime-test || true
+
+      - name: Upload runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: grafana-runtime-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/grafana-runtime/
+          retention-days: 7
