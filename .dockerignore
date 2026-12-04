@@ -34,3 +34,5 @@ scripts
 **/*.tfplan
 
 *.log
+reports
+release

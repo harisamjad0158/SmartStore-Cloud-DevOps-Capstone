@@ -4,7 +4,10 @@ import {
   initializeApp,
 } from "firebase/app";
 
-import { getAuth } from "firebase/auth";
+import {
+  getAuth,
+  connectAuthEmulator,
+} from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -32,5 +35,33 @@ export function getFirebaseApp() {
 }
 
 export function getFirebaseAuth() {
-  return getAuth(getFirebaseApp());
+  const emulatorUrl =
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL;
+
+  if (
+    emulatorUrl &&
+    (
+      firebaseConfig.projectId !== "demo-smartstore" ||
+      emulatorUrl !== "http://127.0.0.1:9099"
+    )
+  ) {
+    throw new Error("Unsafe Firebase emulator configuration");
+  }
+
+  if (
+    firebaseConfig.projectId === "demo-smartstore" &&
+    !emulatorUrl
+  ) {
+    throw new Error("Authentication emulator required");
+  }
+
+  const auth = getAuth(getFirebaseApp());
+
+  if (emulatorUrl && !auth.emulatorConfig) {
+    connectAuthEmulator(auth, emulatorUrl, {
+      disableWarnings: true,
+    });
+  }
+
+  return auth;
 }

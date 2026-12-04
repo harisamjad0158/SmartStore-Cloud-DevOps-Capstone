@@ -1,6 +1,10 @@
 name: Continuous Deployment
 
 on:
+  push:
+    branches:
+      - main
+
   workflow_dispatch:
 
 permissions:
@@ -11,68 +15,105 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-identity:
-    name: Verify keyless GCP authentication
+  ci:
+    name: Validate release
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yaml
+    permissions:
+      contents: read
+
+  deploy:
+    name: Publish and deploy verified release
+    needs: ci
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
+    environment: production
 
     permissions:
       contents: read
       id-token: write
 
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      GCP_ARTIFACT_REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+      SMARTSTORE_URL: ${{ vars.SMARTSTORE_URL }}
+
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v6
+      - name: Checkout verified source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Download verified release
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: smartstore-release-${{ github.sha }}
+          path: release
+
+      - name: Download security report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: container-security-${{ github.sha }}
+          path: reports/security
+
+      - name: Verify release integrity
+        run: |
+          bash scripts/cd/verify-release.sh \
+            release "$GITHUB_SHA"
+
+      - name: Verify security policy
+        run: |
+          bash scripts/cd/verify-security.sh \
+            reports/security/trivy.json
+
+      - name: Independently scan downloaded release
+        run: |
+          set -Eeuo pipefail
+
+          docker load -i release/smartstore-image.tar.gz
+
+          IMAGE="smartstore:ci-$GITHUB_SHA"
+
+          EXPECTED=$(jq -er '.[0].Id' release/image-inspect.json)
+          ACTUAL=$(docker image inspect "$IMAGE" --format '{{.Id}}')
+
+          test "$EXPECTED" = "$ACTUAL"
+
+          bash scripts/security/scan-image.sh \
+            "$IMAGE" reports/deployment/release-trivy.json
+
+          bash scripts/cd/verify-security.sh \
+            reports/deployment/release-trivy.json
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Configure Google Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
 
-      - name: Verify deployment identity
-        env:
-          EXPECTED_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Publish verified image
         run: |
-          set -Eeuo pipefail
-          ACCOUNT=$(gcloud auth list \
-            --filter=status:ACTIVE \
-            --format='value(account)')
-          test "$ACCOUNT" = "$EXPECTED_ACCOUNT"
-          echo "PASS: Deployment identity verified"
+          bash scripts/cd/publish-image.sh \
+            release "$GITHUB_SHA"
 
-      - name: Verify Artifact Registry access
-        env:
-          PROJECT: ${{ vars.GCP_PROJECT_ID }}
-          REGION: ${{ vars.GCP_REGION }}
-          REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+      - name: Deploy candidate and promote traffic
         run: |
-          gcloud artifacts repositories describe "$REPOSITORY" \
-            --project="$PROJECT" \
-            --location="$REGION"
+          IMAGE=$(cat reports/deployment/published-image.txt)
 
-      - name: Verify Cloud Run access
-        env:
-          PROJECT: ${{ vars.GCP_PROJECT_ID }}
-          REGION: ${{ vars.GCP_REGION }}
-          SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
-        run: |
-          gcloud run services describe "$SERVICE" \
-            --project="$PROJECT" \
-            --region="$REGION" \
-            --format='value(status.url)'
+          bash scripts/cd/deploy-release.sh "$IMAGE"
 
-      - name: Verify production health
-        env:
-          URL: ${{ vars.SMARTSTORE_URL }}
-        run: |
-          set -Eeuo pipefail
-          curl -fsS "$URL/api/health" |
-            jq -e '.success == true'
-          curl -fsS "$URL/api/ready" |
-            jq -e '.success == true'
-          echo "PASS: Production application healthy"
+      - name: Upload deployment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: deployment-evidence-${{ github.sha }}
+          path: reports/deployment/
+          retention-days: 7
+          if-no-files-found: warn
