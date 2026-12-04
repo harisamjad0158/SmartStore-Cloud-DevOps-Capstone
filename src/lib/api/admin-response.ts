@@ -1,3 +1,4 @@
+import { logger } from "@/lib/observability/logger";
 import { ZodError } from "zod";
 import { apiError } from "./response";
 import { AuthenticationError } from "../security/customer-auth";
@@ -117,10 +118,7 @@ export function handleAdminError(error: unknown) {
     );
   }
 
-  console.error(JSON.stringify({
-    level: "error",
-    event: "admin_product_request_failed",
-  }));
+  logger.error({ event: "admin_product_request_failed" });
 
   return apiError(
     "INTERNAL_ERROR",

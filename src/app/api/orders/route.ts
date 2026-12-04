@@ -1,3 +1,6 @@
+import { logger } from "@/lib/observability/logger";
+import { metrics } from "@/lib/observability/metrics";
+import { observeHttp } from "@/lib/observability/http";
 import { NextResponse } from "next/server";
 
 import {
@@ -71,10 +74,7 @@ function handleError(error: unknown) {
     );
   }
 
-  console.error(JSON.stringify({
-    level: "error",
-    event: "order_request_failed",
-  }));
+  logger.error({ event: "order_request_failed" });
 
   return failure(
     500,
@@ -83,7 +83,7 @@ function handleError(error: unknown) {
   );
 }
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const customer = await requireCustomer(request);
 
@@ -103,7 +103,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const customer = await requireCustomer(request);
 
@@ -190,6 +190,10 @@ export async function POST(request: Request) {
       parsed.data,
     );
 
+    metrics.orders.inc({
+      outcome: result.replayed ? "replayed" : "created",
+    });
+
     return respond({
       success: true,
       data: result,
@@ -198,3 +202,11 @@ export async function POST(request: Request) {
     return handleError(error);
   }
 }
+
+export const GET = observeHttp(
+  "GET", "/api/orders", handleGET,
+);
+
+export const POST = observeHttp(
+  "POST", "/api/orders", handlePOST,
+);

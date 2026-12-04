@@ -1,3 +1,5 @@
+import { logger } from "@/lib/observability/logger";
+import { observeHttp } from "@/lib/observability/http";
 import { apiSuccess, apiError } from "@/lib/api/response";
 import { findProductBySlug } from "@/repositories/product-repository";
 
@@ -8,7 +10,7 @@ interface RouteContext {
   params: Promise<{ slug: string }>;
 }
 
-export async function GET(
+async function handleGET(
   _request: Request,
   context: RouteContext,
 ) {
@@ -38,10 +40,7 @@ export async function GET(
 
     return apiSuccess(product);
   } catch {
-    console.error(JSON.stringify({
-      level: "error",
-      event: "product_lookup_failed",
-    }));
+    logger.error({ event: "product_lookup_failed" });
 
     return apiError(
       "CATALOG_UNAVAILABLE",
@@ -50,3 +49,7 @@ export async function GET(
     );
   }
 }
+
+export const GET = observeHttp(
+  "GET", "/api/products/[slug]", handleGET,
+);

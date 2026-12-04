@@ -188,7 +188,7 @@ describe("Product details API", () => {
 
 describe("Application health API", () => {
   it("reports healthy without accessing Firestore", async () => {
-    const response = getHealth();
+    const response = await getHealth();
     const body = await response.json();
 
     expect(response.status).toBe(200);

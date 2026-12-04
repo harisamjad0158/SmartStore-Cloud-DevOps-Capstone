@@ -1,3 +1,4 @@
+import { observeDatabase } from "../lib/observability/database";
 import { getAdminFirestore } from "../lib/firebase/admin";
 import { productSchema } from "../lib/validation/product";
 import { checkoutSchema } from "../lib/validation/order";
@@ -24,7 +25,7 @@ function customerOrders(customerId: string) {
     .collection("orders");
 }
 
-export async function createOrder(
+async function createOrderInternal(
   customerId: string,
   input: CheckoutRequest,
 ): Promise<{ order: Order; replayed: boolean }> {
@@ -134,7 +135,7 @@ export async function createOrder(
   });
 }
 
-export async function listCustomerOrders(
+async function listCustomerOrdersInternal(
   customerId: string,
 ): Promise<Order[]> {
   const snapshot = await customerOrders(customerId)
@@ -145,4 +146,18 @@ export async function listCustomerOrders(
   return snapshot.docs.map(
     document => document.data().order as Order,
   );
+}
+
+export function createOrder(
+  ...args: Parameters<typeof createOrderInternal>
+) {
+  return observeDatabase("create_order",
+    () => createOrderInternal(...args));
+}
+
+export function listCustomerOrders(
+  ...args: Parameters<typeof listCustomerOrdersInternal>
+) {
+  return observeDatabase("list_orders",
+    () => listCustomerOrdersInternal(...args));
 }

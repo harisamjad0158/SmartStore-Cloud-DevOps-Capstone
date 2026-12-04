@@ -1,3 +1,5 @@
+import { logger } from "@/lib/observability/logger";
+import { observeHttp } from "@/lib/observability/http";
 import { apiSuccess, apiError } from "@/lib/api/response";
 import { catalogFiltersSchema } from "@/lib/validation/product";
 import { listProducts } from "@/repositories/product-repository";
@@ -6,7 +8,7 @@ import { filterProducts } from "@/services/catalog";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const params = new URL(request.url).searchParams;
 
   const allowed = new Set([
@@ -62,10 +64,7 @@ export async function GET(request: Request) {
       count: results.length,
     });
   } catch {
-    console.error(JSON.stringify({
-      level: "error",
-      event: "product_catalog_failed",
-    }));
+    logger.error({ event: "product_catalog_failed" });
 
     return apiError(
       "CATALOG_UNAVAILABLE",
@@ -74,3 +73,7 @@ export async function GET(request: Request) {
     );
   }
 }
+
+export const GET = observeHttp(
+  "GET", "/api/products", handleGET,
+);

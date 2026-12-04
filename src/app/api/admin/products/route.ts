@@ -1,3 +1,4 @@
+import { observeHttp } from "@/lib/observability/http";
 import { requireAdmin } from "@/lib/security/admin-auth";
 import { apiSuccess } from "@/lib/api/response";
 
@@ -21,7 +22,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     await requireAdmin(request);
 
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     await requireAdmin(request);
 
@@ -51,3 +52,11 @@ export async function POST(request: Request) {
     return handleAdminError(error);
   }
 }
+
+export const GET = observeHttp(
+  "GET", "/api/admin/products", handleGET,
+);
+
+export const POST = observeHttp(
+  "POST", "/api/admin/products", handlePOST,
+);

@@ -1,3 +1,4 @@
+import { observeDatabase } from "../lib/observability/database";
 import { getAdminFirestore } from "../lib/firebase/admin";
 
 import {
@@ -21,7 +22,7 @@ export class AdminProductError extends Error {
   }
 }
 
-export async function createProduct(
+async function createProductInternal(
   input: Product,
 ): Promise<Product> {
   const product = createProductSchema.parse(input);
@@ -70,7 +71,7 @@ export async function createProduct(
   });
 }
 
-export async function updateProduct(
+async function updateProductInternal(
   productId: string,
   input: ProductUpdate,
 ): Promise<Product> {
@@ -129,7 +130,7 @@ export async function updateProduct(
   });
 }
 
-export async function deleteProduct(
+async function deleteProductInternal(
   productId: string,
 ): Promise<void> {
   const id = productIdSchema.parse(productId);
@@ -159,4 +160,25 @@ export async function deleteProduct(
 
     transaction.delete(ref);
   });
+}
+
+export function createProduct(
+  ...args: Parameters<typeof createProductInternal>
+) {
+  return observeDatabase("create_product",
+    () => createProductInternal(...args));
+}
+
+export function updateProduct(
+  ...args: Parameters<typeof updateProductInternal>
+) {
+  return observeDatabase("update_product",
+    () => updateProductInternal(...args));
+}
+
+export function deleteProduct(
+  ...args: Parameters<typeof deleteProductInternal>
+) {
+  return observeDatabase("delete_product",
+    () => deleteProductInternal(...args));
 }
