@@ -35,6 +35,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Archive image identity regression tests
+        run: python3 tests/deployment/test-image-identity.py
+
       - name: OCI platform digest regression tests
         run: bash tests/deployment/test-platform-digest.sh
 
