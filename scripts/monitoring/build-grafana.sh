@@ -31,6 +31,14 @@ export CGO_ENABLED=0
 export GOOS=linux
 export GOARCH=amd64
 
+echo "===== GRAFANA COMPATIBILITY TESTS ====="
+
+go test -count=1 -v \
+    ./pkg/services/authz/zanzana/logger \
+    2>&1 | tee "$REPORT/compatibility-tests.log"
+
+printf '\033[1;32mGRAFANA COMPATIBILITY TESTS PASSED\033[0m\n'
+
 make gen-go \
     2>&1 | tee "$REPORT/wire-generation.log"
 

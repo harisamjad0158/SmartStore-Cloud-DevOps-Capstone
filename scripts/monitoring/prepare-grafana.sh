@@ -45,6 +45,15 @@ go list -m -json github.com/openfga/openfga |
     jq -e --arg version "$FGA_VERSION" \
     '.Replace.Version == $version'
 
+PATCH="$ROOT/monitoring/security/patches/grafana/0001-openfga-logger-compatibility.patch"
+
+test -s "$PATCH"
+
+git apply --check "$PATCH"
+git apply "$PATCH"
+
+printf '\033[1;32mGRAFANA COMPATIBILITY PATCH APPLIED\033[0m\n'
+
 git diff -- go.work go.work.sum go.mod go.sum
 
 printf '\033[1;32mPATCHED GRAFANA SOURCE PREPARED\033[0m\n'

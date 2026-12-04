@@ -2,11 +2,21 @@ name: Secure Grafana Build
 
 on:
   workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Grafana execution mode
+        required: true
+        default: regression
+        type: choice
+        options:
+          - regression
+          - full
   push:
     branches:
       - feature/application-observability
     paths:
       - 'monitoring/security/grafana-lock.json'
+      - 'monitoring/security/patches/grafana/**'
       - 'monitoring/security/dockerfiles/grafana.Dockerfile'
       - 'scripts/monitoring/*grafana.sh'
       - 'tests/monitoring/test-grafana-build.sh'
@@ -57,7 +67,31 @@ jobs:
         run: |
           bash tests/monitoring/test-grafana-build.sh
 
+      - name: Run compatibility regression tests
+        if: github.event_name == 'workflow_dispatch' && inputs.build_mode == 'regression'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          SOURCE="$BUILD_ROOT/source"
+          REPORT="$BUILD_ROOT/reports"
+
+          bash scripts/monitoring/prepare-grafana.sh "$SOURCE" 2>&1 | tee "$REPORT/source-preparation.log"
+
+          cd "$SOURCE"
+
+          export GOWORK="$SOURCE/go.work"
+          export GOTOOLCHAIN=local
+          export CGO_ENABLED=0
+          export GOOS=linux
+          export GOARCH=amd64
+
+          go test -count=1 -v ./pkg/services/authz/zanzana/logger 2>&1 | tee "$REPORT/compatibility-tests.log"
+
+          echo "GRAFANA REGRESSION TESTS PASSED"
+
       - name: Compile and scan Grafana
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -65,6 +99,7 @@ jobs:
             "$BUILD_ROOT"
 
       - name: Validate container metadata
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -76,6 +111,7 @@ jobs:
             '
 
       - name: Package scanned container
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -109,6 +145,7 @@ jobs:
           retention-days: 7
 
       - name: Upload scanned Grafana candidate
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: grafana-image-${{ github.sha }}
