@@ -1,0 +1,25 @@
+{
+  "platform": "linux/amd64",
+  "goVersion": "1.27.4",
+  "promuVersion": "0.20.0",
+  "dependencies": {
+    "golang.org/x/net": "v0.62.0"
+  },
+  "components": {
+    "prometheus": {
+      "nodeVersion": "24.21.0",
+      "packageManager": "pnpm",
+      "binaries": ["prometheus", "promtool"]
+    },
+    "alertmanager": {
+      "nodeVersion": "24.19.0",
+      "packageManager": "npm",
+      "binaries": ["alertmanager", "amtool"]
+    }
+  },
+  "security": {
+    "maximumHigh": 0,
+    "maximumCritical": 0,
+    "ignoreUnfixed": false
+  }
+}

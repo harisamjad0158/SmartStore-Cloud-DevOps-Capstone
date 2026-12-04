@@ -1,0 +1,17 @@
+{
+  "prometheus": {
+    "repository": "prometheus/prometheus",
+    "version": "v3.16.0",
+    "commit": "e2e28adeee2c5883d000fc82aca6008cfbf7e96d"
+  },
+  "alertmanager": {
+    "repository": "prometheus/alertmanager",
+    "version": "v0.35.1",
+    "commit": "cc2a702d3833dcdb115465827b2820cdef8a0a38"
+  },
+  "grafana": {
+    "repository": "grafana/grafana",
+    "version": "v13.3.2",
+    "commit": "b8e90ef2a99c8629339e7233a7a813456d87c075"
+  }
+}
