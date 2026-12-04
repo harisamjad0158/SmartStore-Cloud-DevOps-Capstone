@@ -49,19 +49,49 @@ DIGEST=$(gcloud artifacts docker images describe \
 
 [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
 
-REFERENCE="$REPOSITORY@$DIGEST"
+mkdir -p reports/deployment
+
+PARENT_REFERENCE="$REPOSITORY@$DIGEST"
+
+docker manifest inspect "$PARENT_REFERENCE" \
+    > reports/deployment/published-manifest.json
+
+PLATFORM_DIGEST=$(bash \
+    "$ROOT/scripts/cd/resolve-platform-digest.sh" \
+    reports/deployment/published-manifest.json "$DIGEST")
+
+REFERENCE="$REPOSITORY@$PLATFORM_DIGEST"
+
+docker manifest inspect "$REFERENCE" \
+    > reports/deployment/platform-manifest.json
+
+jq -e --arg expected "$EXPECTED" '
+    .schemaVersion == 2 and
+    .config.digest == $expected and
+    (.layers | type == "array")
+' reports/deployment/platform-manifest.json
 
 docker pull --platform linux/amd64 "$REFERENCE"
 
-REMOTE_ID=$(docker image inspect "$REFERENCE" \
-    --format '{{.Id}}')
+docker image inspect "$REFERENCE" \
+    > reports/deployment/platform-image-inspect.json
 
-test "$REMOTE_ID" = "$EXPECTED"
+jq -e --arg expected "$EXPECTED" '
+    length == 1 and
+    .[0].Id == $expected and
+    .[0].Architecture == "amd64" and
+    .[0].Os == "linux" and
+    .[0].Config.User == "65532:65532"
+' reports/deployment/platform-image-inspect.json
 
-mkdir -p reports/deployment
+printf '%s\n' "$PARENT_REFERENCE" \
+    > reports/deployment/published-index.txt
 
 printf '%s\n' "$REFERENCE" \
     > reports/deployment/published-image.txt
+
+echo "PASS: Verified Linux AMD64 platform digest"
+echo "Parent reference: $PARENT_REFERENCE"
 
 echo "PASS: Published image matches CI image"
 echo "Published reference: $REFERENCE"

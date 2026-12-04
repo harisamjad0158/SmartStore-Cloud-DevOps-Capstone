@@ -35,6 +35,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: OCI platform digest regression tests
+        run: bash tests/deployment/test-platform-digest.sh
+
       - name: Deployment rollback regression tests
         run: bash tests/deployment/test-rollback.sh
 
