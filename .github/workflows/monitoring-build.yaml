@@ -1,0 +1,163 @@
+name: Secure Monitoring Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/application-observability
+    paths:
+      - 'monitoring/security/**'
+      - 'scripts/monitoring/**'
+      - 'scripts/security/scan-image.sh'
+      - 'tests/monitoring/**'
+      - '.github/workflows/monitoring-build.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoring-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Hardened ${{ matrix.component }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: prometheus
+            node-version: '24.21.0'
+          - component: alertmanager
+            node-version: '24.19.0'
+
+    env:
+      COMPONENT: ${{ matrix.component }}
+      BUILD_ROOT: ${{ runner.temp }}/monitoring-build
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      CGO_ENABLED: '0'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Configure Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Prepare build environment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          mkdir -p "$BUILD_ROOT/reports"
+
+          go version
+          node --version
+          npm --version
+          docker version
+          df -h /
+
+          go install github.com/prometheus/promu@v0.20.0
+
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Configure Prometheus package manager
+        if: matrix.component == 'prometheus'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          npm install --global pnpm@11.11.0
+          pnpm --version
+
+      - name: Validate build configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          bash tests/monitoring/test-build-security.sh
+          bash tests/monitoring/test-component-build.sh
+
+          for script in scripts/monitoring/*.sh
+          do
+            bash -n "$script"
+          done
+
+      - name: Build and scan hardened image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          bash scripts/monitoring/build-component.sh \
+            "$COMPONENT" "$BUILD_ROOT"
+
+      - name: Runtime acceptance tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          bash tests/monitoring/test-component-runtime.sh \
+            "$COMPONENT" \
+            "smartstore/$COMPONENT:hardened" \
+            2>&1 | tee "$BUILD_ROOT/reports/runtime-tests.log"
+
+      - name: Package verified image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          RELEASE="$BUILD_ROOT/release"
+          mkdir -p "$RELEASE"
+
+          docker save "smartstore/$COMPONENT:hardened" |
+            gzip -1 > "$RELEASE/$COMPONENT.tar.gz"
+
+          docker image inspect \
+            "smartstore/$COMPONENT:hardened" \
+            > "$RELEASE/image-inspect.json"
+
+          printf '%s\n' "$GITHUB_SHA" \
+            > "$RELEASE/source-commit.txt"
+
+          cp "$BUILD_ROOT/reports/security-scan.json" \
+            "$RELEASE/"
+
+          cd "$RELEASE"
+
+          sha256sum \
+            "$COMPONENT.tar.gz" \
+            image-inspect.json \
+            source-commit.txt \
+            security-scan.json > SHA256SUMS
+
+          sha256sum -c SHA256SUMS
+
+      - name: Upload build evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: monitoring-evidence-${{ matrix.component }}-${{ github.sha }}
+          path: ${{ env.BUILD_ROOT }}/reports/
+          retention-days: 7
+
+      - name: Upload verified container
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: monitoring-image-${{ matrix.component }}-${{ github.sha }}
+          path: ${{ env.BUILD_ROOT }}/release/
+          if-no-files-found: error
+          retention-days: 7

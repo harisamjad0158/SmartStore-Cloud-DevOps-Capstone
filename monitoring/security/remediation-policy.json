@@ -1,0 +1,27 @@
+{
+  "policyVersion": 1,
+  "maximumHighVulnerabilities": 0,
+  "maximumCriticalVulnerabilities": 0,
+  "ignoreUnfixed": false,
+  "allowExceptions": false,
+  "allowSuppression": false,
+  "requireImmutableImages": true,
+  "requireNonRootRuntime": true,
+  "blockReleaseOnFailure": true,
+  "components": {
+    "prometheus": {
+      "upstreamVersion": "v3.16.0",
+      "minimumXNetVersion": "v0.62.0"
+    },
+    "alertmanager": {
+      "upstreamVersion": "v0.35.1",
+      "minimumXNetVersion": "v0.62.0"
+    },
+    "grafana": {
+      "upstreamVersion": "v13.3.2",
+      "minimumOpenFGAVersion": "v1.23.0",
+      "minimumXNetVersion": "v0.62.0",
+      "minimumGo127Version": "1.27.3"
+    }
+  }
+}
