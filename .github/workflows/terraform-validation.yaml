@@ -1,0 +1,93 @@
+name: Terraform Infrastructure Validation
+
+on:
+  push:
+    branches:
+      - main
+      - feature/application-observability
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/terraform-validation.yaml'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/terraform-validation.yaml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Terraform infrastructure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        directory:
+          - infrastructure/bootstrap
+          - infrastructure/environments/production
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.directory }}
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Verify Terraform version
+        run: terraform version
+
+      - name: Initialize without remote backend
+        run: terraform init -backend=false -input=false
+
+      - name: Validate Terraform configuration
+        run: terraform validate -no-color
+
+      - name: Verify dashboard JSON
+        if: matrix.directory == 'infrastructure/environments/production'
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          dashboard = json.loads(
+              Path("monitoring-dashboard.json").read_text()
+          )
+
+          tiles = dashboard["mosaicLayout"]["tiles"]
+
+          assert len(tiles) == 8
+          assert sum(
+              "xyChart" in t["widget"] for t in tiles
+          ) == 7
+          assert sum(
+              "logsPanel" in t["widget"] for t in tiles
+          ) == 1
+
+          print("Dashboard validation passed: 8 panels")
+          PY
