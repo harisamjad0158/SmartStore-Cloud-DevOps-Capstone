@@ -1,4 +1,5 @@
 # SmartStore — Cloud DevOps & DevSecOps Capstone
+![Uploading Gemini_Generated_Image_6atccz6atccz6atc.jpeg…]()
 
 [![Google Cloud](https://img.shields.io/badge/Google%20Cloud-4285F4?logo=googlecloud&logoColor=white)](https://cloud.google.com/)
 [![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)](https://www.terraform.io/)
