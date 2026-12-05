@@ -1,0 +1,79 @@
+groups:
+  - name: smartstore-application
+    rules:
+      - alert: SmartStoreDown
+        expr: up{job="smartstore"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: SmartStore metrics target unavailable
+
+      - alert: HighHTTPErrorRate
+        expr: |
+          (
+            sum(rate(smartstore_http_requests_total{
+              job="smartstore",status=~"5.."
+            }[5m]))
+            /
+            sum(rate(smartstore_http_requests_total{
+              job="smartstore"
+            }[5m]))
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: HTTP server error rate exceeds 5%
+
+      - alert: HighRequestLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (
+              rate(
+                smartstore_http_request_duration_seconds_bucket{
+                  job="smartstore"
+                }[5m]
+              )
+            )
+          ) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: HTTP p95 latency exceeds one second
+
+      - alert: HighProcessMemory
+        expr: |
+          process_resident_memory_bytes{
+            job="smartstore"
+          } > 786432000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: SmartStore process RSS exceeds 750 MiB
+
+      - alert: DatabaseOperationFailures
+        expr: |
+          sum(
+            increase(
+              smartstore_database_operations_total{
+                job="smartstore",outcome="failure"
+              }[5m]
+            )
+          ) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Database repository operation failed
+
+      - alert: SmartStoreMetricsMissing
+        expr: absent(up{job="smartstore"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: SmartStore scrape status series missing

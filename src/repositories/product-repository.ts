@@ -1,3 +1,4 @@
+import { observeDatabase } from "../lib/observability/database";
 import { getAdminFirestore } from "../lib/firebase/admin";
 import { productSchema } from "../lib/validation/product";
 import type { Product } from "../types/product";
@@ -17,7 +18,7 @@ function parseProduct(
   return product;
 }
 
-export async function listProducts(): Promise<Product[]> {
+async function listProductsInternal(): Promise<Product[]> {
   const snapshot = await getAdminFirestore()
     .collection(COLLECTION)
     .orderBy("name")
@@ -33,7 +34,7 @@ export async function listProducts(): Promise<Product[]> {
   );
 }
 
-export async function findProductBySlug(
+async function findProductBySlugInternal(
   slug: string,
 ): Promise<Product | null> {
   const snapshot = await getAdminFirestore()
@@ -59,4 +60,18 @@ export async function listFeaturedProducts(): Promise<Product[]> {
   const products = await listProducts();
 
   return products.filter((product) => product.featured);
+}
+
+export function listProducts(
+  ...args: Parameters<typeof listProductsInternal>
+) {
+  return observeDatabase("list_products",
+    () => listProductsInternal(...args));
+}
+
+export function findProductBySlug(
+  ...args: Parameters<typeof findProductBySlugInternal>
+) {
+  return observeDatabase("find_product",
+    () => findProductBySlugInternal(...args));
 }

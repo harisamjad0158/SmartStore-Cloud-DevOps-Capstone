@@ -1,0 +1,144 @@
+diff --git a/pkg/services/authz/zanzana/logger/logger.go b/pkg/services/authz/zanzana/logger/logger.go
+--- a/pkg/services/authz/zanzana/logger/logger.go
++++ b/pkg/services/authz/zanzana/logger/logger.go
+@@ -21,6 +21,14 @@
+ 	return &ZanzanaLogger{
+ 		logger: logger,
+ 	}
++}
++
++// Level reports a conservative minimum logging level.
++// Grafana's logger interface does not expose its effective
++// threshold. Existing Grafana handlers remain responsible
++// for filtering messages.
++func (l *ZanzanaLogger) Level() zapcore.Level {
++	return zapcore.DebugLevel
+ }
+ 
+ // Simple converter for zap logger fields
+diff --git a/pkg/services/authz/zanzana/logger/compatibility_test.go b/pkg/services/authz/zanzana/logger/compatibility_test.go
+new file mode 100644
+--- /dev/null
++++ b/pkg/services/authz/zanzana/logger/compatibility_test.go
+@@ -0,0 +1,121 @@
++package logger
++
++import (
++	"context"
++	"testing"
++
++	"github.com/grafana/grafana/pkg/infra/log"
++	fgalogger "github.com/openfga/openfga/pkg/logger"
++	"go.uber.org/zap"
++	"go.uber.org/zap/zapcore"
++)
++
++var _ fgalogger.Logger = (*ZanzanaLogger)(nil)
++
++func TestCompatibilityLevel(t *testing.T) {
++	l := New(log.NewNopLogger())
++
++	if got := l.Level(); got != zapcore.DebugLevel {
++		t.Fatalf("Level() = %v; want debug", got)
++	}
++}
++
++func TestCompatibilityChildLevel(t *testing.T) {
++	parent := New(log.NewNopLogger())
++
++	child := parent.With(
++		zap.String("component", "openfga"),
++	)
++
++	if got := child.Level(); got != parent.Level() {
++		t.Fatalf("child level %v differs from parent %v",
++			got, parent.Level())
++	}
++}
++
++type recordingLogger struct {
++	log.Logger
++	level string
++	message string
++	args []any
++}
++
++func (r *recordingLogger) Debug(msg string, args ...any) {
++	r.level, r.message, r.args = "debug", msg, args
++}
++
++func (r *recordingLogger) Info(msg string, args ...any) {
++	r.level, r.message, r.args = "info", msg, args
++}
++
++func (r *recordingLogger) Warn(msg string, args ...any) {
++	r.level, r.message, r.args = "warn", msg, args
++}
++
++func (r *recordingLogger) Error(msg string, args ...any) {
++	r.level, r.message, r.args = "error", msg, args
++}
++
++func TestCompatibilityLoggingDelegation(t *testing.T) {
++	tests := []struct {
++		name string
++		want string
++		call func(*ZanzanaLogger, string, ...zap.Field)
++	}{
++		{"debug", "debug", (*ZanzanaLogger).Debug},
++		{"info", "info", (*ZanzanaLogger).Info},
++		{"warn", "warn", (*ZanzanaLogger).Warn},
++		{"error", "error", (*ZanzanaLogger).Error},
++		{"panic", "error", (*ZanzanaLogger).Panic},
++		{"fatal", "error", (*ZanzanaLogger).Fatal},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			rec := &recordingLogger{}
++			l := New(rec)
++
++			tt.call(l, "test-message",
++				zap.String("component", "openfga"))
++
++			if rec.level != tt.want {
++				t.Fatalf("level = %q; want %q",
++					rec.level, tt.want)
++			}
++
++			if rec.message != "test-message" {
++				t.Fatalf("unexpected message: %q",
++					rec.message)
++			}
++
++			if len(rec.args) != 2 ||
++				rec.args[0] != "component" ||
++				rec.args[1] != "openfga" {
++				t.Fatalf("unexpected fields: %v",
++					rec.args)
++			}
++		})
++	}
++}
++
++func TestCompatibilityContextLogging(t *testing.T) {
++	rec := &recordingLogger{}
++	l := New(rec)
++
++	l.InfoWithContext(
++		context.Background(),
++		"context-message",
++		zap.String("component", "openfga"),
++	)
++
++	if rec.level != "info" ||
++		rec.message != "context-message" {
++		t.Fatalf("unexpected recorded log: %+v", rec)
++	}
++
++	if len(rec.args) != 2 ||
++		rec.args[0] != "component" ||
++		rec.args[1] != "openfga" {
++		t.Fatalf("unexpected fields: %v", rec.args)
++	}
++}

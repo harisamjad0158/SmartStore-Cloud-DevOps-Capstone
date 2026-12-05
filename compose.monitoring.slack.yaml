@@ -1,0 +1,5 @@
+services:
+  alertmanager:
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.slack.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ${SLACK_WEBHOOK_FILE:?Set SLACK_WEBHOOK_FILE}:/run/secrets/slack-webhook-url:ro

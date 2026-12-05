@@ -1,0 +1,27 @@
+{
+  "repository": "grafana/grafana",
+  "version": "13.3.2",
+  "commit": "b8e90ef2a99c8629339e7233a7a813456d87c075",
+  "upstreamImage": "grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101",
+  "runtimeBase": "gcr.io/distroless/static-debian13@sha256:89e00a7e78df216bcbf495e7f43135f03ddbd3e98024a4104731872d6c8cf3c6",
+  "goVersion": "1.27.4",
+  "platform": "linux/amd64",
+  "dependencies": {
+    "github.com/openfga/openfga": "v1.23.0"
+  },
+  "bundledPlugins": [
+    "prometheus"
+  ],
+  "runtime": {
+    "uid": 65532,
+    "gid": 65532,
+    "port": 3000,
+    "database": "sqlite3"
+  },
+  "security": {
+    "maximumHigh": 0,
+    "maximumCritical": 0,
+    "ignoreUnfixed": false,
+    "allowExceptions": false
+  }
+}

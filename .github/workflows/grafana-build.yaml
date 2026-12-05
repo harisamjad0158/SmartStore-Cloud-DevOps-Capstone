@@ -1,0 +1,154 @@
+name: Secure Grafana Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Grafana execution mode
+        required: true
+        default: regression
+        type: choice
+        options:
+          - regression
+          - full
+  push:
+    branches:
+      - feature/application-observability
+    paths:
+      - 'monitoring/security/grafana-lock.json'
+      - 'monitoring/security/patches/grafana/**'
+      - 'monitoring/security/dockerfiles/grafana.Dockerfile'
+      - 'scripts/monitoring/*grafana.sh'
+      - 'tests/monitoring/test-grafana-build.sh'
+      - '.github/workflows/grafana-build.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: grafana-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Hardened Grafana
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Configure Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Prepare build environment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BUILD_ROOT="$RUNNER_TEMP/grafana-build"
+          mkdir -p "$BUILD_ROOT/reports"
+          echo "BUILD_ROOT=$BUILD_ROOT" >> "$GITHUB_ENV"
+          go version
+          docker version
+          free -h
+          df -h /
+
+      - name: Validate build configuration
+        run: |
+          bash tests/monitoring/test-grafana-build.sh
+
+      - name: Run compatibility regression tests
+        if: github.event_name == 'workflow_dispatch' && inputs.build_mode == 'regression'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          SOURCE="$BUILD_ROOT/source"
+          REPORT="$BUILD_ROOT/reports"
+
+          bash scripts/monitoring/prepare-grafana.sh "$SOURCE" 2>&1 | tee "$REPORT/source-preparation.log"
+
+          cd "$SOURCE"
+
+          export GOWORK="$SOURCE/go.work"
+          export GOTOOLCHAIN=local
+          export CGO_ENABLED=0
+          export GOOS=linux
+          export GOARCH=amd64
+
+          go test -count=1 -v ./pkg/services/authz/zanzana/logger 2>&1 | tee "$REPORT/compatibility-tests.log"
+
+          echo "GRAFANA REGRESSION TESTS PASSED"
+
+      - name: Compile and scan Grafana
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/monitoring/build-grafana.sh \
+            "$BUILD_ROOT"
+
+      - name: Validate container metadata
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker image inspect smartstore/grafana:hardened |
+            jq -e '.[0] |
+              .Architecture == "amd64" and
+              .Os == "linux" and
+              .Config.User == "65532:65532"
+            '
+
+      - name: Package scanned container
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RELEASE="$BUILD_ROOT/release"
+          mkdir -p "$RELEASE"
+
+          docker save smartstore/grafana:hardened |
+            gzip -1 > "$RELEASE/grafana.tar.gz"
+
+          cp "$BUILD_ROOT/reports/image-inspect.json" "$RELEASE/"
+          cp "$BUILD_ROOT/reports/security-scan.json" "$RELEASE/"
+
+          printf '%s\n' "$GITHUB_SHA" \
+            > "$RELEASE/source-commit.txt"
+
+          cd "$RELEASE"
+
+          sha256sum grafana.tar.gz \
+            image-inspect.json \
+            security-scan.json \
+            source-commit.txt > SHA256SUMS
+
+          sha256sum -c SHA256SUMS
+
+      - name: Upload build evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: grafana-evidence-${{ github.sha }}
+          path: ${{ env.BUILD_ROOT }}/reports/
+          retention-days: 7
+
+      - name: Upload scanned Grafana candidate
+        if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'full'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: grafana-image-${{ github.sha }}
+          path: ${{ env.BUILD_ROOT }}/release/
+          if-no-files-found: error
+          retention-days: 7

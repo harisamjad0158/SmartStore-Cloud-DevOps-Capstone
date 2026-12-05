@@ -1,3 +1,4 @@
+import { observeHttp } from "@/lib/observability/http";
 import { requireAdmin } from "@/lib/security/admin-auth";
 import { apiSuccess } from "@/lib/api/response";
 
@@ -23,7 +24,7 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
-export async function PUT(
+async function handlePUT(
   request: Request,
   context: RouteContext,
 ) {
@@ -48,7 +49,7 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: Request,
   context: RouteContext,
 ) {
@@ -68,3 +69,11 @@ export async function DELETE(
     return handleAdminError(error);
   }
 }
+
+export const PUT = observeHttp(
+  "PUT", "/api/admin/products/[id]", handlePUT,
+);
+
+export const DELETE = observeHttp(
+  "DELETE", "/api/admin/products/[id]", handleDELETE,
+);

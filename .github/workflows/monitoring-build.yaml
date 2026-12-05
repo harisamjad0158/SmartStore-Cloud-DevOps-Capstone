@@ -36,7 +36,6 @@ jobs:
 
     env:
       COMPONENT: ${{ matrix.component }}
-      BUILD_ROOT: ${{ runner.temp }}/monitoring-build
       GOTOOLCHAIN: local
       GOWORK: 'off'
       CGO_ENABLED: '0'
@@ -62,6 +61,12 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+
+          BUILD_ROOT="$RUNNER_TEMP/monitoring-build"
+
+          export BUILD_ROOT
+
+          printf 'BUILD_ROOT=%s\n' "$BUILD_ROOT" >> "$GITHUB_ENV"
 
           mkdir -p "$BUILD_ROOT/reports"
 

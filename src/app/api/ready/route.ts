@@ -1,14 +1,16 @@
+import { observeDatabase } from "@/lib/observability/database";
+import { observeHttp } from "@/lib/observability/http";
 import { apiSuccess, apiError } from "@/lib/api/response";
 import { getAdminFirestore } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGET() {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    await Promise.race([
+    await observeDatabase("readiness", () => Promise.race([
       getAdminFirestore()
         .collection("products")
         .limit(1)
@@ -19,7 +21,7 @@ export async function GET() {
           5000,
         );
       }),
-    ]);
+    ]));
 
     return apiSuccess({
       status: "ready",
@@ -35,3 +37,7 @@ export async function GET() {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
+
+export const GET = observeHttp(
+  "GET", "/api/ready", handleGET,
+);
