@@ -1,4 +1,5 @@
 # SmartStore — Cloud DevOps & DevSecOps Capstone
+<img width="2752" height="1536" alt="1" src="https://github.com/user-attachments/assets/154a9d30-321e-4711-9008-a41f648aaa9c" />
 
 [![Google Cloud](https://img.shields.io/badge/Google%20Cloud-4285F4?logo=googlecloud&logoColor=white)](https://cloud.google.com/)
 [![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)](https://www.terraform.io/)
